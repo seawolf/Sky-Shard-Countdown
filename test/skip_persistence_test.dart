@@ -1,0 +1,80 @@
+// Tests for the skip-persistence helpers in lib/notification_service.dart:
+//   loadSkippedShardDates()  — reads from SharedPreferences, prunes past dates
+//   saveSkippedShardDates()  — writes to SharedPreferences
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sky_shard_countdown/notification_service.dart';
+
+void main() {
+  // Reset SharedPreferences to a clean state before every test.
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  group('saveSkippedShardDates / loadSkippedShardDates', () {
+    test('round-trips an empty set', () async {
+      await saveSkippedShardDates({});
+      expect(await loadSkippedShardDates(), isEmpty);
+    });
+
+    test('round-trips a non-empty set', () async {
+      final keys = {
+        '2026-04-08T07:00:00.000Z',
+        '2026-04-10T07:00:00.000Z',
+      };
+      await saveSkippedShardDates(keys);
+      expect(await loadSkippedShardDates(), keys);
+    });
+
+    test('load from empty prefs returns empty set', () async {
+      // No prior save — should return {} gracefully.
+      expect(await loadSkippedShardDates(), isEmpty);
+    });
+
+    test('prunes keys strictly before today', () async {
+      const pastKey = '2020-01-01T00:00:00.000Z';
+      final now = DateTime.now().toUtc();
+      final futureKey =
+          DateTime.utc(now.year, now.month, now.day + 1).toIso8601String();
+
+      await saveSkippedShardDates({pastKey, futureKey});
+      final loaded = await loadSkippedShardDates();
+
+      expect(loaded, contains(futureKey));
+      expect(loaded, isNot(contains(pastKey)));
+    });
+
+    test('keeps keys for today', () async {
+      final now = DateTime.now().toUtc();
+      final todayKey =
+          DateTime.utc(now.year, now.month, now.day).toIso8601String();
+
+      await saveSkippedShardDates({todayKey});
+      expect(await loadSkippedShardDates(), contains(todayKey));
+    });
+
+    test('pruning writes cleaned list back to prefs', () async {
+      const pastKey = '2020-06-15T07:00:00.000Z';
+      final now = DateTime.now().toUtc();
+      final todayKey =
+          DateTime.utc(now.year, now.month, now.day).toIso8601String();
+
+      await saveSkippedShardDates({pastKey, todayKey});
+
+      // First load triggers pruning.
+      await loadSkippedShardDates();
+
+      // Second load should also not contain the past key (verifies write-back).
+      final second = await loadSkippedShardDates();
+      expect(second, isNot(contains(pastKey)));
+      expect(second, contains(todayKey));
+    });
+
+    test('overwrite replaces previous value', () async {
+      await saveSkippedShardDates({'2026-04-08T07:00:00.000Z'});
+      await saveSkippedShardDates({'2026-04-09T07:00:00.000Z'});
+      final loaded = await loadSkippedShardDates();
+      expect(loaded, {'2026-04-09T07:00:00.000Z'});
+      expect(loaded, isNot(contains('2026-04-08T07:00:00.000Z')));
+    });
+  });
+}
