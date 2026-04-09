@@ -16,16 +16,27 @@ const _taskReschedule = 'reschedule_notifications';
 @pragma('vm:entry-point')
 void callbackDispatcher() {
   Workmanager().executeTask((taskName, inputData) async {
+    // Both tasks need timezone + notifications initialised.
+    tz.initializeTimeZones();
+    final tzInfo = await FlutterTimezone.getLocalTimezone();
+    tz.setLocalLocation(tz.getLocation(tzInfo.identifier));
+    await initNotifications();
+
     if (taskName == _taskReschedule) {
-      tz.initializeTimeZones();
-      final tzInfo = await FlutterTimezone.getLocalTimezone();
-      tz.setLocalLocation(tz.getLocation(tzInfo.identifier));
-      await initNotifications();
+      // Full refresh: reschedule reminders AND update persistent notification.
       final skipped = await loadSkippedShardDates();
       await scheduleShardNotifications(skippedShardDates: skipped);
       final persistent = await getPersistentNotif();
       if (persistent) await updatePersistentNotification(skippedShardDates: skipped);
+    } else if (taskName == notificationRefreshTask) {
+      // Lightweight refresh: only update the persistent notification text.
+      // (Reminders don't need rescheduling — they are exact alarms unaffected
+      // by label changes.)
+      final skipped = await loadSkippedShardDates();
+      final persistent = await getPersistentNotif();
+      if (persistent) await updatePersistentNotification(skippedShardDates: skipped);
     }
+
     return true;
   });
 }

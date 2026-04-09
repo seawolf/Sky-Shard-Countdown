@@ -3,7 +3,12 @@ import 'dart:ui' show Color;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
+import 'package:workmanager/workmanager.dart';
 import 'shard_calculator.dart';
+
+// Task name used by Workmanager to trigger a lightweight persistent-notification
+// refresh (no reminder reschedule). Public so callbackDispatcher can match it.
+const notificationRefreshTask = 'refresh_persistent_notification';
 
 // ─────────────────────────────────────────────────────────
 // Skip persistence
@@ -238,6 +243,38 @@ Future<void> updatePersistentNotification({
         largeIcon: DrawableResourceAndroidBitmap(_shardLargeIcon(e.info.isRed)),
       ),
     ),
+  );
+
+  // Schedule a self-refresh at the nearest upcoming state transition so the
+  // notification stays accurate without polling.
+  await _scheduleNextNotificationRefresh(now, e.occurrence);
+}
+
+/// Schedules a one-off Workmanager task to re-run [updatePersistentNotification]
+/// at whichever of these comes soonest:
+///   • next local midnight  (so "Tomorrow" flips to "Today")
+///   • [occ.start]          (so the notification switches to ACTIVE)
+///   • [occ.end]            (so the notification advances to the next shard)
+Future<void> _scheduleNextNotificationRefresh(
+  DateTime now,
+  ShardOccurrence occ,
+) async {
+  final localNow    = now.toLocal();
+  final nextMidnight =
+      DateTime(localNow.year, localNow.month, localNow.day + 1).toUtc();
+
+  final candidates = <DateTime>[nextMidnight, occ.start, occ.end]
+      .where((t) => t.isAfter(now))
+      .toList()
+    ..sort();
+
+  if (candidates.isEmpty) return;
+
+  await Workmanager().registerOneOffTask(
+    'persistent_notif_refresh',       // unique name — replace if already queued
+    notificationRefreshTask,
+    initialDelay: candidates.first.difference(now),
+    existingWorkPolicy: ExistingWorkPolicy.replace,
   );
 }
 
