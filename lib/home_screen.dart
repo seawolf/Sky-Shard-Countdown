@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'notification_service.dart';
 import 'shard_calculator.dart';
 import 'settings_screen.dart' show getPersistentNotif;

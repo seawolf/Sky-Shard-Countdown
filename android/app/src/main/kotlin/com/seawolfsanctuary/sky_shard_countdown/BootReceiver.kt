@@ -13,7 +13,7 @@ import androidx.work.WorkManager
  * trigger the workmanager plugin's BackgroundWorker, which calls the Dart
  * [callbackDispatcher] to reschedule shard notifications.
  *
- * Class and key names match workmanager_android 0.9.x:
+ * Class and key names checked against workmanager_android 0.10.9 (unchanged since 0.9.x):
  *   dev.fluttercommunity.workmanager.BackgroundWorker
  *   key: "dev.fluttercommunity.workmanager.DART_TASK"
  */

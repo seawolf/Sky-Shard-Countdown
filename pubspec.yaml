@@ -31,13 +31,14 @@ dependencies:
   flutter:
     sdk: flutter
 
-  cupertino_icons: ^1.0.8
+  cupertino_icons: ^2.0.0
   timezone: ^0.11.0
   flutter_timezone: ^5.0.0
-  flutter_local_notifications: ^21.0.0
+  flutter_local_notifications: ^23.2.0
   shared_preferences: ^2.3.3
-  permission_handler: ^12.0.1
-  workmanager: ^0.9.0
+  permission_handler: ^13.1.1
+  workmanager: ^0.10.10
+  material_ui: ^1.14.0
 
 dev_dependencies:
   flutter_test:
