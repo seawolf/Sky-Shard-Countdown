@@ -1,15 +1,20 @@
-// Dart port of shard.ts from https://github.com/PlutoyDev/sky-shards
+// Dart port of src/data/shard.ts from https://github.com/PlutoyDev/sky-shards
+// (synced with upstream 77c0f83, 14 Dec 2026 — Red shard schedule change #92/#95)
 // Logic: America/Los_Angeles day determines colour, realm, group, and occurrence times.
 // No remote-config overrides are applied here — pure schedule only.
 
 import 'package:timezone/timezone.dart' as tz;
 
-// ---------- Constants (from shard.ts) ----------
+// ---------- Constants (from src/data/shard.ts) ----------
 
 const int _landOffsetSec = 8 * 60 + 40; // 8m 40s after start
-const int _endOffsetSec = 4 * 3600; // 4h after start
-const int _blackIntervalSec = 8 * 3600; // 8h between occurrences
-const int _redIntervalSec = 6 * 3600; // 6h between occurrences
+// Upstream #92 (Dec 2026): Red shards were shortened to 3h; Black stays 4h.
+const int _blackEndOffsetSec = 4 * 3600; // 4h after start
+const int _redEndOffsetSec = 3 * 3600; // 3h after start
+
+// Shorthands for writing start times as seconds after LA midnight.
+const int _h = 3600;
+const int _m = 60;
 
 // ---------- Map display names ----------
 
@@ -56,56 +61,58 @@ const realmFullName = <String, String>{
 
 class _ShardGroup {
   final List<int> noShardWkDay; // ISO weekday: 1=Mon … 7=Sun
-  final int intervalSec;
-  final int offsetSec;
+  /// Start of each occurrence, in seconds after LA midnight. Since upstream
+  /// #92 these are listed explicitly: Red days have 4 and the gaps are uneven.
+  final List<int> startOffsetsSec;
+  final int endOffsetSec;
   final List<String> maps; // one per realm (prairie…vault)
   final double? defRewardAC;
 
   const _ShardGroup({
     required this.noShardWkDay,
-    required this.intervalSec,
-    required this.offsetSec,
+    required this.startOffsetsSec,
+    required this.endOffsetSec,
     required this.maps,
     this.defRewardAC,
   });
 }
 
 const _groups = <_ShardGroup>[
-  // index 0 — black
+  // index 0 — black, days 4/8/12/16/20/24/28
   _ShardGroup(
     noShardWkDay: [6, 7],
-    intervalSec: _blackIntervalSec,
-    offsetSec: 1 * 3600 + 50 * 60,
+    startOffsetsSec: [1 * _h + 50 * _m, 9 * _h + 50 * _m, 17 * _h + 50 * _m],
+    endOffsetSec: _blackEndOffsetSec,
     maps: ['prairie.butterfly', 'forest.brook', 'valley.rink', 'wasteland.temple', 'vault.starlight'],
   ),
-  // index 1 — black
+  // index 1 — black, days 2/6/10/14/18/22/26/30
   _ShardGroup(
     noShardWkDay: [7, 1],
-    intervalSec: _blackIntervalSec,
-    offsetSec: 2 * 3600 + 10 * 60,
+    startOffsetsSec: [2 * _h + 10 * _m, 10 * _h + 10 * _m, 18 * _h + 10 * _m],
+    endOffsetSec: _blackEndOffsetSec,
     maps: ['prairie.village', 'forest.boneyard', 'valley.rink', 'wasteland.battlefield', 'vault.starlight'],
   ),
-  // index 2 — red
+  // index 2 — red, days 1/7/13/19/25/31
   _ShardGroup(
     noShardWkDay: [1, 2],
-    intervalSec: _redIntervalSec,
-    offsetSec: 7 * 3600 + 40 * 60,
+    startOffsetsSec: [1 * _h + 40 * _m, 7 * _h + 40 * _m, 13 * _h + 40 * _m, 19 * _h + 40 * _m],
+    endOffsetSec: _redEndOffsetSec,
     maps: ['prairie.cave', 'forest.end', 'valley.dreams', 'wasteland.graveyard', 'vault.jelly'],
     defRewardAC: 2,
   ),
-  // index 3 — red
+  // index 3 — red, days 3/9/15/21/27
   _ShardGroup(
     noShardWkDay: [2, 3],
-    intervalSec: _redIntervalSec,
-    offsetSec: 2 * 3600 + 20 * 60,
+    startOffsetsSec: [2 * _h + 20 * _m, 8 * _h + 20 * _m, 14 * _h + 20 * _m, 19 * _h + 20 * _m],
+    endOffsetSec: _redEndOffsetSec,
     maps: ['prairie.bird', 'forest.tree', 'valley.dreams', 'wasteland.crab', 'vault.jelly'],
     defRewardAC: 2.5,
   ),
-  // index 4 — red
+  // index 4 — red, days 5/11/17/23/29
   _ShardGroup(
     noShardWkDay: [3, 4],
-    intervalSec: _redIntervalSec,
-    offsetSec: 3 * 3600 + 30 * 60,
+    startOffsetsSec: [3 * _h + 30 * _m, 9 * _h + 30 * _m, 15 * _h + 30 * _m, 19 * _h + 30 * _m],
+    endOffsetSec: _redEndOffsetSec,
     maps: ['prairie.island', 'forest.sunny', 'valley.hermit', 'wasteland.ark', 'vault.jelly'],
     defRewardAC: 3.5,
   ),
@@ -206,22 +213,26 @@ ShardInfo getShardInfo(DateTime utcDate) {
 
   final rewardAC = isRed ? (_overrideRewardAC[mapKey] ?? group.defRewardAC) : null;
 
-  // firstStart = start of LA day + group offset (as UTC)
-  var firstStart = todayLA.add(Duration(seconds: group.offsetSec));
+  // Offsets are added as elapsed time from LA midnight (like Luxon's plus()).
+  var startFrom = todayLA;
 
-  // DST boundary correction (mirrors the Luxon DST check on Sundays)
+  // DST correction (mirrors upstream): if the clocks change during this
+  // Sunday, shift every occurrence by an hour so it keeps its wall-clock time.
+  final endOfDayLA = tz.TZDateTime(la, todayLA.year, todayLA.month, todayLA.day, 23, 59, 59, 999);
   if (dayOfWk == DateTime.sunday &&
-      todayLA.timeZoneOffset != firstStart.timeZoneOffset) {
-    final firstStartIsDST = firstStart.timeZoneOffset > const Duration(hours: -8);
-    firstStart = firstStart.add(Duration(hours: firstStartIsDST ? -1 : 1));
+      todayLA.timeZoneOffset != endOfDayLA.timeZoneOffset) {
+    final endIsDST = endOfDayLA.timeZoneOffset > const Duration(hours: -8);
+    startFrom = startFrom.add(Duration(hours: endIsDST ? -1 : 1));
   }
 
-  final occurrences = List.generate(3, (i) {
-    final start = firstStart.add(Duration(seconds: group.intervalSec * i)).toUtc();
-    final land = start.add(const Duration(seconds: _landOffsetSec));
-    final end = start.add(const Duration(seconds: _endOffsetSec));
-    return ShardOccurrence(start: start, land: land, end: end);
-  });
+  final occurrences = group.startOffsetsSec.map((offsetSec) {
+    final start = startFrom.add(Duration(seconds: offsetSec)).toUtc();
+    return ShardOccurrence(
+      start: start,
+      land: start.add(const Duration(seconds: _landOffsetSec)),
+      end: start.add(Duration(seconds: group.endOffsetSec)),
+    );
+  }).toList();
 
   return ShardInfo(
     date: todayLA.toUtc(),

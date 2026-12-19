@@ -6,6 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sky_shard_countdown/notification_service.dart';
 
+// Key for midnight UTC [days] from today. Future keys survive the past-date
+// pruning in loadSkippedShardDates(), so these tests don't expire over time.
+String _keyInDays(int days) {
+  final now = DateTime.now().toUtc();
+  return DateTime.utc(now.year, now.month, now.day + days).toIso8601String();
+}
+
 void main() {
   // Reset SharedPreferences to a clean state before every test.
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -17,10 +24,7 @@ void main() {
     });
 
     test('round-trips a non-empty set', () async {
-      final keys = {
-        '2026-04-08T07:00:00.000Z',
-        '2026-04-10T07:00:00.000Z',
-      };
+      final keys = {_keyInDays(1), _keyInDays(3)};
       await saveSkippedShardDates(keys);
       expect(await loadSkippedShardDates(), keys);
     });
@@ -70,11 +74,13 @@ void main() {
     });
 
     test('overwrite replaces previous value', () async {
-      await saveSkippedShardDates({'2026-04-08T07:00:00.000Z'});
-      await saveSkippedShardDates({'2026-04-09T07:00:00.000Z'});
+      final first = _keyInDays(1);
+      final second = _keyInDays(2);
+      await saveSkippedShardDates({first});
+      await saveSkippedShardDates({second});
       final loaded = await loadSkippedShardDates();
-      expect(loaded, {'2026-04-09T07:00:00.000Z'});
-      expect(loaded, isNot(contains('2026-04-08T07:00:00.000Z')));
+      expect(loaded, {second});
+      expect(loaded, isNot(contains(first)));
     });
   });
 }

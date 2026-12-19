@@ -7,8 +7,8 @@ This file tells Claude Code how this app works, what has been built, and how to 
 - **Platform**: Flutter (Android)
 - **Language**: Dart (Kotlin for Android receiver)
 - **Key source**: `lib/shard_calculator.dart` — full port of the sky-shards TypeScript schedule logic
-- **Original repo**: https://github.com/PlutoyDev/sky-shards (see `src/lib/shardInfo.ts`)
-- **Reference snapshots**: `shard.ts` and `remoteConfig.ts` in the project root match the upstream logic at the time the app was built
+- **Original repo**: https://github.com/PlutoyDev/sky-shards (schedule logic in `src/data/shard.ts`, human-readable rules in `ShardPredictionRule.md`)
+- **Last synced with upstream**: commit `77c0f83` (14 Dec 2026), which includes the Red shard schedule change from upstream issues #92 and #95. To check for newer changes, compare upstream commits since then.
 
 ## How the schedule is calculated
 
@@ -17,21 +17,30 @@ All logic lives in `lib/shard_calculator.dart`. Key constants:
 | Symbol | Value | Meaning |
 |---|---|---|
 | `_landOffsetSec` | 520 s (8m40s) | Seconds after `start` when shard becomes visible |
-| `_endOffsetSec` | 14400 s (4h) | Seconds after `start` when shard despawns |
-| `_blackIntervalSec` | 28800 s (8h) | Gap between Black shard occurrences |
-| `_redIntervalSec` | 21600 s (6h) | Gap between Red shard occurrences |
-| `_groups` | list of 5 | One entry per shard group; determines colour, offset, maps, no-shard days |
+| `_blackEndOffsetSec` | 14400 s (4h) | Seconds after `start` when a Black shard despawns |
+| `_redEndOffsetSec` | 10800 s (3h) | Seconds after `start` when a Red shard despawns |
+| `_groups` | list of 5 | One entry per shard group; determines start times, duration, maps, no-shard days |
 
 The day's shard is determined by `America/Los_Angeles` midnight:
 - **Colour**: odd day-of-month → Red, even → Black
 - **Realm** (`realmIdx`): `(dayOfMth - 1) % 5` → cycles prairie → forest → valley → wasteland → vault
 - **Group** (`infoIndex`): Red days cycle through groups 2/3/4; Black days cycle through 0/1
 
-Each day has **3 occurrences** spaced by the group's interval.
+Each group lists its own start times (`startOffsetsSec`, seconds after LA midnight), because the gaps are not even:
+
+| Group | Days of month | Start times (LA) |
+|---|---|---|
+| 0 Black | 4/8/12/… | 01:50, 09:50, 17:50 |
+| 1 Black | 2/6/10/… | 02:10, 10:10, 18:10 |
+| 2 Red | 1/7/13/19/25/31 | 01:40, 07:40, 13:40, 19:40 |
+| 3 Red | 3/9/15/21/27 | 02:20, 08:20, 14:20, 19:20 |
+| 4 Red | 5/11/17/23/29 | 03:30, 09:30, 15:30, 19:30 |
+
+On a Sunday when the clocks change, every start is shifted by an hour so it keeps its wall-clock time (mirrors upstream).
 
 ## What is NOT included
 
-Remote overrides from the live spreadsheet (`remoteConfig.ts`) are intentionally excluded. The app shows only the standard repeating schedule.
+Remote overrides from the live spreadsheet (upstream `src/data/remoteConfig.ts`) are intentionally excluded. The app shows only the standard repeating schedule.
 
 ---
 
@@ -63,7 +72,7 @@ Remote overrides from the live spreadsheet (`remoteConfig.ts`) are intentionally
 - Skips propagate to both scheduled reminders and the persistent notification immediately
 
 ### Notifications
-- **Scheduled reminders**: two per shard occurrence — 1 hour and 5 minutes before `land`
+- **Scheduled reminders**: two per shard occurrence — 1 hour and 5 minutes before `land` (6 a day on Black days, 8 on Red days)
 - **Persistent notification**: always-visible, refreshes on app open, boot, and each skip toggle; shows the next non-skipped shard
 - Both notification types respect the skip set
 - Small status-bar icon: `ic_launcher_white_fg` (white cape silhouette on transparent — Android tints it)
@@ -86,11 +95,11 @@ Remote overrides from the live spreadsheet (`remoteConfig.ts`) are intentionally
 ## How to update the schedule logic
 
 ### Scenario A: Minor constant change (e.g. land offset changed)
-1. Check `shard.ts` in the project root (or fetch from GitHub)
+1. Check upstream `src/data/shard.ts` on GitHub
 2. Find the changed constant in `lib/shard_calculator.dart` and update it
 3. Run `flutter test` to verify tests pass, then `flutter build apk --release`
 
-### Scenario B: A group's offset, interval, or no-shard days changed
+### Scenario B: A group's start times, duration, or no-shard days changed
 Edit the relevant entry in `_groups` in `lib/shard_calculator.dart`:
 - Indices 0, 1 → Black shards
 - Indices 2, 3, 4 → Red shards
@@ -99,14 +108,14 @@ Edit the relevant entry in `_groups` in `lib/shard_calculator.dart`:
 Update the `maps` list inside the affected `_ShardGroup`, and update `mapShortName` / `realmShortName` / `realmFullName` at the top of `lib/shard_calculator.dart`.
 
 ### Scenario D: Day-selection formula changed
-The formula for `infoIndex` and `realmIdx` is near the top of `getShardInfo()`. Compare with upstream TypeScript in `shard.ts`:
+The formula for `infoIndex` and `realmIdx` is near the top of `getShardInfo()`. Compare with upstream TypeScript in `src/data/shard.ts`:
 ```typescript
 const realmIdx = override?.realm ?? (dayOfMth - 1) % 5;
 const infoIndex = override?.group ?? (dayOfMth % 2 === 1 ? (((dayOfMth - 1) / 2) % 3) + 2 : (dayOfMth / 2) % 2);
 ```
 
 ### Scenario E: Completely new structure
-1. Read the new `shardInfo.ts` from upstream
+1. Read the new `src/data/shard.ts` from upstream
 2. Re-port `getShardInfo` and `findNextShard` into `lib/shard_calculator.dart`, keeping the same return types (`ShardInfo`, `ShardOccurrence`)
 3. The UI in `lib/home_screen.dart` and `lib/settings_screen.dart` does not need to change unless field names changed
 

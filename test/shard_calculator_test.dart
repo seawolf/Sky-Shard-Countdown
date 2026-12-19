@@ -3,6 +3,7 @@
 // Reference dates (all times UTC, PDT = UTC-7 in April):
 //   Apr 1 2026 (Wed) — Red,   prairie,   group 2, hasShard=true
 //   Apr 2 2026 (Thu) — Black, forest,    group 1, hasShard=true
+//   Apr 3 2026 (Fri) — Red,   valley,    group 3, hasShard=true
 //   Apr 5 2026 (Sun) — Red,   vault,     group 4, hasShard=true
 //   Apr 6 2026 (Mon) — Black, prairie,   group 1, hasShard=FALSE (Mon in noShardWkDay)
 //   Apr 7 2026 (Tue) — Red,   forest,    group 2, hasShard=FALSE (Tue in noShardWkDay)
@@ -90,36 +91,103 @@ void main() {
   // ─── Occurrence timing ───────────────────────────────────────────────────
 
   group('occurrence timing', () {
+    // Start times since upstream #92/#95 (Dec 2026), LA wall-clock:
+    //   Black group 0: 01:50, 09:50, 17:50          (4h each)
+    //   Red   group 2: 01:40, 07:40, 13:40, 19:40   (3h each)
+    //   Red   group 3: 02:20, 08:20, 14:20, 19:20
+    //   Red   group 4: 03:30, 09:30, 15:30, 19:30
+    // April is PDT, so LA midnight = 07:00 UTC.
+
+    List<DateTime> starts(DateTime day) =>
+        getShardInfo(day).occurrences.map((o) => o.start).toList();
+
     test('land is exactly 8m40s (520s) after start', () {
-      final occ = getShardInfo(_noon(2026, 4, 1)).occurrences.first;
-      expect(occ.land.difference(occ.start).inSeconds, 520);
+      for (final day in [_noon(2026, 4, 1), _noon(2026, 4, 8)]) {
+        for (final occ in getShardInfo(day).occurrences) {
+          expect(occ.land.difference(occ.start).inSeconds, 520);
+        }
+      }
     });
 
-    test('end is exactly 4h (14400s) after start', () {
-      final occ = getShardInfo(_noon(2026, 4, 1)).occurrences.first;
-      expect(occ.end.difference(occ.start).inSeconds, 14400);
+    test('Red shards last 3h (10800s)', () {
+      for (final occ in getShardInfo(_noon(2026, 4, 1)).occurrences) {
+        expect(occ.end.difference(occ.start).inSeconds, 10800);
+      }
     });
 
-    test('Red shard occurrences are 6h apart', () {
-      final occs = getShardInfo(_noon(2026, 4, 1)).occurrences;
-      expect(occs[1].start.difference(occs[0].start).inHours, 6);
-      expect(occs[2].start.difference(occs[1].start).inHours, 6);
+    test('Black shards last 4h (14400s)', () {
+      for (final occ in getShardInfo(_noon(2026, 4, 8)).occurrences) {
+        expect(occ.end.difference(occ.start).inSeconds, 14400);
+      }
     });
 
-    test('Black shard occurrences are 8h apart', () {
-      final occs = getShardInfo(_noon(2026, 4, 8)).occurrences;
-      expect(occs[1].start.difference(occs[0].start).inHours, 8);
-      expect(occs[2].start.difference(occs[1].start).inHours, 8);
+    test('Red days have 4 occurrences, Black days have 3', () {
+      expect(getShardInfo(_noon(2026, 4, 1)).occurrences.length, 4);
+      expect(getShardInfo(_noon(2026, 4, 3)).occurrences.length, 4);
+      expect(getShardInfo(_noon(2026, 4, 5)).occurrences.length, 4);
+      expect(getShardInfo(_noon(2026, 4, 2)).occurrences.length, 3);
+      expect(getShardInfo(_noon(2026, 4, 8)).occurrences.length, 3);
     });
 
-    test('Apr 8 first occurrence starts at 08:50 UTC (group 0 offset=1h50m, PDT midnight=07:00 UTC)', () {
-      final start = getShardInfo(_noon(2026, 4, 8)).occurrences.first.start;
-      expect(start, DateTime.utc(2026, 4, 8, 8, 50, 0));
+    test('Apr 8 (Black, group 0) starts 08:50, 16:50, 00:50+1 UTC', () {
+      expect(starts(_noon(2026, 4, 8)), [
+        DateTime.utc(2026, 4, 8, 8, 50),
+        DateTime.utc(2026, 4, 8, 16, 50),
+        DateTime.utc(2026, 4, 9, 0, 50),
+      ]);
     });
 
-    test('Apr 1 first occurrence starts at 14:40 UTC (group 2 offset=7h40m, PDT midnight=07:00 UTC)', () {
-      final start = getShardInfo(_noon(2026, 4, 1)).occurrences.first.start;
-      expect(start, DateTime.utc(2026, 4, 1, 14, 40, 0));
+    test('Apr 1 (Red, group 2) starts 08:40, 14:40, 20:40, 02:40+1 UTC', () {
+      expect(starts(_noon(2026, 4, 1)), [
+        DateTime.utc(2026, 4, 1, 8, 40),
+        DateTime.utc(2026, 4, 1, 14, 40),
+        DateTime.utc(2026, 4, 1, 20, 40),
+        DateTime.utc(2026, 4, 2, 2, 40),
+      ]);
+    });
+
+    test('Apr 3 (Red, group 3) starts 09:20, 15:20, 21:20, 02:20+1 UTC', () {
+      expect(starts(_noon(2026, 4, 3)), [
+        DateTime.utc(2026, 4, 3, 9, 20),
+        DateTime.utc(2026, 4, 3, 15, 20),
+        DateTime.utc(2026, 4, 3, 21, 20),
+        DateTime.utc(2026, 4, 4, 2, 20),
+      ]);
+    });
+
+    test('Apr 5 (Red, group 4) starts 10:30, 16:30, 22:30, 02:30+1 UTC', () {
+      expect(starts(_noon(2026, 4, 5)), [
+        DateTime.utc(2026, 4, 5, 10, 30),
+        DateTime.utc(2026, 4, 5, 16, 30),
+        DateTime.utc(2026, 4, 5, 22, 30),
+        DateTime.utc(2026, 4, 6, 2, 30),
+      ]);
+    });
+
+    test('Nov 1 2026 (clocks go back, Red group 2) keeps PST wall-clock times', () {
+      // LA midnight is 07:00 UTC (PDT) but the day ends in PST (UTC-8), so
+      // upstream shifts every start by +1h: 01:40, 07:40, 13:40, 19:40 PST.
+      final info = getShardInfo(DateTime.utc(2026, 11, 1, 20));
+      expect(info.hasShard, isTrue);
+      expect(info.occurrences.map((o) => o.start).toList(), [
+        DateTime.utc(2026, 11, 1, 9, 40),
+        DateTime.utc(2026, 11, 1, 15, 40),
+        DateTime.utc(2026, 11, 1, 21, 40),
+        DateTime.utc(2026, 11, 2, 3, 40),
+      ]);
+    });
+
+    test('Mar 11 2029 (clocks go forward, Red group 4) keeps PDT wall-clock times', () {
+      // LA midnight is 08:00 UTC (PST) but the day ends in PDT (UTC-7), so
+      // upstream shifts every start by -1h: 03:30, 09:30, 15:30, 19:30 PDT.
+      final info = getShardInfo(DateTime.utc(2029, 3, 11, 20));
+      expect(info.hasShard, isTrue);
+      expect(info.occurrences.map((o) => o.start).toList(), [
+        DateTime.utc(2029, 3, 11, 10, 30),
+        DateTime.utc(2029, 3, 11, 16, 30),
+        DateTime.utc(2029, 3, 11, 22, 30),
+        DateTime.utc(2029, 3, 12, 2, 30),
+      ]);
     });
   });
 
@@ -201,8 +269,8 @@ void main() {
           reason: 'Apr 8 was skipped; first result must come from a later day');
     });
 
-    test('skipping a day with 3 remaining occurrences still returns the next day', () {
-      // Even when 3 occurrences are outstanding for the skipped day,
+    test('skipping a day with all occurrences remaining still returns the next day', () {
+      // Even when every occurrence is outstanding for the skipped day,
       // we should jump to the next shard day — not return empty.
       final apr8 = getShardInfo(before);
       final skipped = {apr8.date.toIso8601String()};

@@ -303,7 +303,7 @@ class _PrimaryCard extends StatelessWidget {
 
           const SizedBox(height: 14),
 
-          // ── Three occurrence rows ─────────────────────
+          // ── Occurrence rows (3 Black / 4 Red) ────────
           for (int i = 0; i < info.occurrences.length; i++)
             _OccurrenceRow(
               ordinal: i + 1,
@@ -601,7 +601,7 @@ class _ShardPanel extends StatelessWidget {
             const Divider(color: Colors.white12, height: 1),
             const SizedBox(height: 8),
 
-            // ── Three occurrence rows ─────────────────────
+            // ── Occurrence rows (3 Black / 4 Red) ────────
             for (int i = 0; i < info.occurrences.length; i++)
               _OccurrenceRow(
                 ordinal: i + 1,
